@@ -12,6 +12,43 @@
 
 int is_transpose(int M, int N, int A[N][M], int B[M][N]);
 
+enum { BLOCK_INTS = 8, HALF_BLOCK = BLOCK_INTS / 2, CACHE_SETS = 32 };
+
+/* Stage the top-right quadrant in B, then move it while filling the left. */
+static void transpose_split_tile(int M, int N, int A[N][M], int B[M][N],
+                                 int row, int col)
+{
+    int values[BLOCK_INTS];
+    int saved[HALF_BLOCK];
+
+    for (int i = 0; i < HALF_BLOCK; i++) {
+        for (int j = 0; j < BLOCK_INTS; j++)
+            values[j] = A[row + i][col + j];
+        for (int j = 0; j < HALF_BLOCK; j++) {
+            B[col + j][row + i] = values[j];
+            B[col + j][row + i + HALF_BLOCK] = values[j + HALF_BLOCK];
+        }
+    }
+
+    for (int j = 0; j < HALF_BLOCK; j++) {
+        for (int i = 0; i < HALF_BLOCK; i++)
+            saved[i] = B[col + j][row + i + HALF_BLOCK];
+        for (int i = 0; i < HALF_BLOCK; i++)
+            values[i] = A[row + i + HALF_BLOCK][col + j];
+        for (int i = 0; i < HALF_BLOCK; i++)
+            B[col + j][row + i + HALF_BLOCK] = values[i];
+        for (int i = 0; i < HALF_BLOCK; i++)
+            B[col + j + HALF_BLOCK][row + i] = saved[i];
+    }
+
+    for (int i = HALF_BLOCK; i < BLOCK_INTS; i++) {
+        for (int j = HALF_BLOCK; j < BLOCK_INTS; j++)
+            values[j] = A[row + i][col + j];
+        for (int j = HALF_BLOCK; j < BLOCK_INTS; j++)
+            B[col + j][row + i] = values[j];
+    }
+}
+
 /*
  * transpose_submit - This is the solution transpose function that you
  *     will be graded on for Part B of the assignment. Do not change
@@ -22,6 +59,28 @@ int is_transpose(int M, int N, int A[N][M], int B[M][N]);
 char transpose_submit_desc[] = "Transpose submission";
 void transpose_submit(int M, int N, int A[N][M], int B[M][N])
 {
+    int split = N % (CACHE_SETS * BLOCK_INTS / HALF_BLOCK) == 0;
+    int tile_rows = (M % BLOCK_INTS || N % BLOCK_INTS)
+        ? 2 * BLOCK_INTS : BLOCK_INTS;
+
+    for (int row = 0; row < N; row += tile_rows) {
+        int row_end = row + tile_rows < N ? row + tile_rows : N;
+        for (int col = 0; col < M; col += BLOCK_INTS) {
+            int width = M - col < BLOCK_INTS ? M - col : BLOCK_INTS;
+            if (split && width == BLOCK_INTS && row_end - row == BLOCK_INTS) {
+                transpose_split_tile(M, N, A, B, row, col);
+                continue;
+            }
+
+            for (int i = row; i < row_end; i++) {
+                int values[BLOCK_INTS];
+                for (int j = 0; j < width; j++)
+                    values[j] = A[i][col + j];
+                for (int j = 0; j < width; j++)
+                    B[col + j][i] = values[j];
+            }
+        }
+    }
 }
 
 /*

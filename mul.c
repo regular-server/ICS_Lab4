@@ -22,6 +22,31 @@ int is_mul(int M, int N, int A[N][M], int B[M][N], int C[N][N]);
 char mul_submit_desc[] = "Multiply submission";
 void mul_submit(int M, int N, int A[N][M], int B[M][N], int C[N][N])
 {
+    enum { ROWS = 4, COLS = 8 };
+
+    for (int row = 0; row < N; row += ROWS) {
+        int height = N - row < ROWS ? N - row : ROWS;
+        for (int col = 0; col < N; col += COLS) {
+            int width = N - col < COLS ? N - col : COLS;
+            int sums[ROWS][COLS] = {{0}};
+
+            /* Reuse a contiguous segment of B across the output rows. */
+            for (int k = 0; k < M; k++) {
+                int values[COLS];
+                for (int j = 0; j < width; j++)
+                    values[j] = B[k][col + j];
+                for (int i = 0; i < height; i++) {
+                    int a = A[row + i][k];
+                    for (int j = 0; j < width; j++)
+                        sums[i][j] += a * values[j];
+                }
+            }
+
+            for (int i = 0; i < height; i++)
+                for (int j = 0; j < width; j++)
+                    C[row + i][col + j] = sums[i][j];
+        }
+    }
 }
 
 /*

@@ -1,7 +1,7 @@
 /*
  * csim.c - Cache Lab Part A.
  *
- * Complete access_cache() so the simulator matches the supplied csim-ref.
+ * Simulate data accesses with the same interface as the supplied csim-ref.
  *     ./csim [-hv] -s <s> -E <E> -b <b> -t <tracefile>
  *
  * The cache has S = 2^s sets, E lines per set and B = 2^b byte blocks.
@@ -49,7 +49,7 @@ static void usage(const char *prog)
 }
 
 /*
- * TODO: Simulate one data access at addr.
+ * Simulate one data access at addr.
  * Extract the set index and tag, then update the cache state and counters
  * for a hit, a miss, or a miss with an LRU eviction. An eviction also counts
  * as a miss. Handle s == 0 and s + b == 64 without shifting by 64 bits.
@@ -58,8 +58,78 @@ static void usage(const char *prog)
  */
 static void access_cache(uint64_t addr)
 {
-    (void)addr;
-    (void)tick;
+    /* 1. Extract set index and tag */
+
+    uint64_t set_mask = (s == 0)
+        ? 0
+        : ((1ULL << s) - 1);
+
+    uint64_t set_index = (s == 0)
+        ? 0
+        : ((addr >> b) & set_mask);
+
+    uint64_t tag = (s + b == 64)
+        ? 0
+        : (addr >> (s + b));
+
+    /* 2. Find the corresponding set */
+
+    line_t *set = &cache[(size_t)set_index * E];
+
+    /* 3. Search for a hit */
+
+    for (int i = 0; i < E; i++) {
+        if (set[i].valid && set[i].tag == tag) {
+            hits++;
+            set[i].last_used = ++tick;
+
+            if (verbose)
+                printf(" hit");
+
+            return;
+        }
+    }
+
+    /* 4. Cache miss */
+
+    misses++;
+
+    /* 5. Find an invalid line */
+
+    int target = -1;
+
+    for (int i = 0; i < E; i++) {
+        if (!set[i].valid) {
+            target = i;
+            break;
+        }
+    }
+
+    /* 6. If no invalid line exists, perform LRU eviction */
+
+    if (target == -1) {
+        target = 0;
+
+        for (int i = 1; i < E; i++) {
+            if (set[i].last_used < set[target].last_used) {
+                target = i;
+            }
+        }
+
+        evictions++;
+
+        if (verbose)
+            printf(" miss eviction");
+    } else {
+        if (verbose)
+            printf(" miss");
+    }
+
+    /* 7. Load the new block into the selected line */
+
+    set[target].valid = 1;
+    set[target].tag = tag;
+    set[target].last_used = ++tick;
 }
 
 /* replay - run every data access in the trace through the cache */
